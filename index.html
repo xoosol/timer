@@ -11,47 +11,16 @@
       padding: 5vh 10vw;
       background-color: #f7f7f7;
     }
-
-    h1 {
-      font-size: 6vw;
-      margin-bottom: 20px;
-    }
-
-    label, input, button, #status {
-      font-size: 4vw;
-      margin: 10px 0;
-    }
-
-    #timerDisplay {
-      font-size: 6vw;
-      font-weight: bold;
-      margin-top: 10px;
-    }
-
-    input[type="number"] {
-      width: 80px;
-      padding: 5px;
-    }
-
-    input[type="range"] {
-      width: 80%;
-      max-width: 300px;
-    }
-
+    h1 { font-size: 6vw; margin-bottom: 20px; }
+    label, input, button, #status { font-size: 4vw; margin: 10px 0; }
+    #timerDisplay { font-size: 6vw; font-weight: bold; margin-top: 10px; }
+    input[type="number"] { width: 80px; padding: 5px; }
+    input[type="range"] { width: 80%; max-width: 300px; }
     button {
-      padding: 15px 30px;
-      margin: 10px;
-      border: none;
-      border-radius: 8px;
-      background-color: #007bff;
-      color: white;
-      cursor: pointer;
+      padding: 15px 30px; margin: 10px; border: none; border-radius: 8px;
+      background-color: #007bff; color: white; cursor: pointer;
     }
-
-    button:hover {
-      background-color: #0056b3;
-    }
-
+    button:hover { background-color: #0056b3; }
     @media (min-width: 768px) {
       h1 { font-size: 32px; }
       label, input, button, #status { font-size: 18px; }
@@ -63,6 +32,7 @@
   <h1>라운드 타이머</h1>
 
   <div>
+    <label>준비시간 : <input type="number" id="prepTime" value="10" min="1" step="1"> 초</label><br>
     <label>라운드 : <input type="number" id="firstTime" value="3" min="0.1" step="0.1"> 분</label><br>
     <label>휴식시간 : <input type="number" id="secondTime" value="1" min="0.1" step="0.1"> 분</label><br>
   </div>
@@ -78,19 +48,19 @@
   <p id="status">대기 중...</p>
   <p id="timerDisplay"></p>
 
+  <!-- 소리 -->
   <audio id="bell" src="boxing-bell.mp3"></audio>
+  <audio id="beep" src="beep.mp3"></audio>
 
   <script>
-    let timer1 = null;
-    let timer2 = null;
+    let timer1 = null, timer2 = null, prepTimer = null;
     let countdownInterval = null;
-    let currentEndTime = null;
-    let remainingTime = 0;
-    let running = false;
-    let paused = false;
-    let isRound = true;
+    let currentEndTime = null, remainingTime = 0;
+    let running = false, paused = false, isRound = true;
+    let lastBeepSecond = null;
 
     const bell = document.getElementById("bell");
+    const beep = document.getElementById("beep");
     const statusText = document.getElementById("status");
     const displayText = document.getElementById("timerDisplay");
 
@@ -98,106 +68,96 @@
       bell.currentTime = 0;
       bell.play();
     }
-
+    function playBeep() {
+      beep.currentTime = 0;
+      beep.play();
+    }
     function updateVolume() {
       const volume = document.getElementById("volumeControl").value;
       bell.volume = volume;
+      beep.volume = volume;
     }
-
     document.getElementById("volumeControl").addEventListener("input", updateVolume);
 
     function startTimer() {
       if (running) return;
-
-      playSound();
-
-      const first = parseFloat(document.getElementById("firstTime").value) * 60 * 1000;
-      const second = parseFloat(document.getElementById("secondTime").value) * 60 * 1000;
-
-      if (isNaN(first) || isNaN(second) || first <= 0 || second <= 0) {
-        alert("시간을 올바르게 입력해주세요.");
-        return;
-      }
-
       running = true;
       paused = false;
       updateVolume();
 
+      const prep = parseInt(document.getElementById("prepTime").value) * 1000;
+      const first = parseFloat(document.getElementById("firstTime").value) * 60 * 1000;
+      const second = parseFloat(document.getElementById("secondTime").value) * 60 * 1000;
+
+      if (isNaN(prep) || prep < 0 || isNaN(first) || isNaN(second) || first <= 0 || second <= 0) {
+        alert("시간을 올바르게 입력해주세요.");
+        return;
+      }
+
+      // 준비 시간은 딱 한 번만 실행
+      statusText.textContent = "준비 중...";
+      updateCountdown(prep, "prep");
+
+      prepTimer = setTimeout(() => {
+        playSound();
+        startRounds(first, second); // 이후는 라운드/휴식 반복
+      }, prep);
+    }
+
+    function startRounds(first, second) {
       const loop = () => {
         if (!running) return;
 
+        // 라운드 시작
         isRound = true;
-        updateCountdown(first);
+        updateCountdown(first, "round");
         statusText.textContent = "라운드 중...";
 
         timer1 = setTimeout(() => {
           playSound();
           if (!running) return;
 
+          // 휴식 시작
           isRound = false;
-          updateCountdown(second);
+          updateCountdown(second, "rest");
           statusText.textContent = "휴식 중...";
 
           timer2 = setTimeout(() => {
             playSound();
-            loop();
+            loop(); // 다시 라운드 → 휴식 반복
           }, second);
         }, first);
       };
-
       loop();
     }
 
     function pauseTimer() {
       if (!running) return;
-
       if (!paused) {
         paused = true;
-        clearTimeout(timer1);
-        clearTimeout(timer2);
+        clearTimeout(timer1); clearTimeout(timer2); clearTimeout(prepTimer);
         clearInterval(countdownInterval);
         remainingTime = currentEndTime - Date.now();
         statusText.textContent += " (일시정지됨)";
       } else {
         paused = false;
-        updateCountdown(remainingTime);
-        if (isRound) {
-          timer1 = setTimeout(() => {
-            playSound();
-            isRound = false;
-            updateCountdown(parseFloat(document.getElementById("secondTime").value) * 60 * 1000);
-            statusText.textContent = "휴식 중...";
-
-            timer2 = setTimeout(() => {
-              playSound();
-              startTimer();
-            }, parseFloat(document.getElementById("secondTime").value) * 60 * 1000);
-          }, remainingTime);
-          statusText.textContent = "라운드 중...";
-        } else {
-          timer2 = setTimeout(() => {
-            playSound();
-            startTimer();
-          }, remainingTime);
-          statusText.textContent = "휴식 중...";
-        }
+        updateCountdown(remainingTime, isRound ? "round" : "rest");
       }
     }
 
     function stopTimer() {
-      running = false;
-      paused = false;
-      clearTimeout(timer1);
-      clearTimeout(timer2);
+      running = false; paused = false;
+      clearTimeout(timer1); clearTimeout(timer2); clearTimeout(prepTimer);
       clearInterval(countdownInterval);
       statusText.textContent = "정지됨";
       displayText.textContent = "";
       currentEndTime = null;
     }
 
-    function updateCountdown(duration) {
+    function updateCountdown(duration, type) {
       clearInterval(countdownInterval);
       currentEndTime = Date.now() + duration;
+      lastBeepSecond = null;
 
       countdownInterval = setInterval(() => {
         const remaining = currentEndTime - Date.now();
@@ -208,11 +168,19 @@
         } else {
           const min = Math.floor(remaining / 60000);
           const sec = Math.floor((remaining % 60000) / 1000);
-          displayText.textContent = `남은 시간: ${min}분 ${sec < 10 ? '0' + sec : sec}초`;
+          if (min > 0) displayText.textContent = `남은 시간: ${min}분 ${sec < 10 ? '0' + sec : sec}초`;
+          else displayText.textContent = `남은 시간: ${sec}초`;
+
+          // 종료 5초 전 비프 (준비시간 포함)
+          if (remaining <= 5000) {
+            if (lastBeepSecond !== sec) {
+              playBeep();
+              lastBeepSecond = sec;
+            }
+          }
         }
-      }, 500);
+      }, 200);
     }
   </script>
 </body>
 </html>
-
